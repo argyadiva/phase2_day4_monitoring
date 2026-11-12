@@ -1,0 +1,9 @@
+[project]
+name = "module14-v3-lab"
+version = "0.1.0"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = '-m "not live" --basetemp=.pytest-tmp'
+markers = ["live: optional billable model and Opik verification"]

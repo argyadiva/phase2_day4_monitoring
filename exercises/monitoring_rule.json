@@ -1,0 +1,10 @@
+{
+  "metric":"escalation_rate",
+  "segment":{"category":"returns","environment":"runtime-lab"},
+  "window_seconds":null,
+  "minimum_samples":null,
+  "operator":"gt",
+  "threshold":null,
+  "owner":"",
+  "response":""
+}

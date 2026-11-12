@@ -1,0 +1,12 @@
+[
+  {"document_id":"KB-RET-001","category":"returns","file":"return-policy.md"},
+  {"document_id":"KB-DEL-001","category":"delivery","file":"delivery-policy.md"},
+  {"document_id":"KB-DEL-002","category":"delivery","file":"delayed-delivery.md"},
+  {"document_id":"KB-DMG-001","category":"damage","file":"damaged-items.md"},
+  {"document_id":"KB-MIS-001","category":"delivery","file":"missing-packages.md"},
+  {"document_id":"KB-WAR-001","category":"warranty","file":"warranty-policy.md"},
+  {"document_id":"KB-PRV-001","category":"privacy","file":"customer-verification.md"},
+  {"document_id":"KB-TKT-001","category":"ticketing","file":"ticket-priority.md"},
+  {"document_id":"KB-ESC-001","category":"escalation","file":"escalation-policy.md"},
+  {"document_id":"KB-HRS-001","category":"support","file":"support-hours.md"}
+]
