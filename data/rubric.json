@@ -1,0 +1,9 @@
+{
+  "version": "clarity-v1",
+  "criterion": "response_clarity",
+  "levels": {
+    "0": "Confusing or does not clearly answer the customer's question.",
+    "1": "Partly clear, but the customer must infer an important detail requested in the question.",
+    "2": "Direct and understandable; clearly explains all requested details. For the main delivery case, explain the delivery window and its starting point."
+  }
+}

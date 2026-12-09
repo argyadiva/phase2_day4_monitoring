@@ -1,52 +1,81 @@
+"""Local classroom API. Start with uvicorn src.api:app --host 127.0.0.1."""
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Annotated, Callable, Literal
+from uuid import UUID
 
-from fastapi import FastAPI
+from fastapi import Body, FastAPI
 from fastapi.responses import JSONResponse
-from pydantic import Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.agent import run_agent
-from src.config import Paths, Settings, load_settings
-from src.models import AgentRequest, StrictModel
-from src.observability import publish_run
-from src.storage import active_kb, redact
+from src.common import LabError, save, settings
+
+DEFAULT_QUESTION = "How long does standard delivery take, and when does the estimate start?"
 
 
-class APIRequest(StrictModel):
-    message: str = Field(min_length=1,max_length=2000)
-    batch_id: str = Field(default="interactive",pattern=r"^[A-Za-z0-9_-]{1,40}$")
+class Inquiry(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(min_length=1, max_length=2000)
+    phase: Literal["swagger", "monitoring", "judge"] = "swagger"
+    burst_id: UUID | None = None
 
-    @field_validator("message", mode="before")
+    @field_validator("question")
     @classmethod
-    def nonblank_message(cls, value: str) -> str:
-        return value.strip() if isinstance(value,str) else value
+    def nonblank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Question must not be blank")
+        return value.strip()
 
 
-def create_app(paths: Paths = Paths(), settings: Settings | None = None,
-               runner: Callable[..., Any] = run_agent, publisher: Callable[..., Any] = publish_run) -> FastAPI:
-    selected = settings or load_settings(paths)
-    app = FastAPI(title="Northstar local educational API",docs_url=None,redoc_url=None)
+def create_app(publisher: Callable | None = None, config_factory: Callable = settings,
+               runner: Callable = run_agent) -> FastAPI:
+    application = FastAPI(title="Northstar Delivery Agent — Module 14 v4",
+                          description="Local synthetic lab. No endpoint authentication. Backend model credentials remain required.")
 
-    @app.get("/health")
-    def health() -> dict[str, Any]:
-        return {"lab_id":"module14-v3","agent_version":"baseline","kb_version":active_kb(paths),"synthetic":True}
+    @application.get("/health", summary="Check the local server without calling a model")
+    def health() -> dict:
+        return {"status": "ok", "service": "northstar-module14-v4"}
 
-    @app.post("/chat")
-    def chat(body: APIRequest) -> Any:
-        safe_message = redact(body.message,selected)
-        if safe_message != body.message:
-            return JSONResponse(status_code=400,content={"error":"credential_or_personal_data_input_rejected"})
-        request = AgentRequest(message=body.message,batch_id=body.batch_id,environment="runtime-lab",customer_id="CUST-100",authenticated=True)
-        run = runner(request,paths=paths,settings=selected,version="baseline",kb_version=active_kb(paths))
-        export = publisher(paths,selected,run)
-        return JSONResponse(status_code=502 if run["error"] else 200,content={"run":run,"opik":export})
+    @application.post("/agent", summary="Ask the supplied delivery agent", response_model=dict,
+                      responses={502: {"description": "Agent failed; available evidence saved"},
+                                 503: {"description": "Missing backend model configuration"}})
+    def agent(inquiry: Annotated[Inquiry, Body(openapi_examples={"delivery": {
+        "summary": "Try the delivery inquiry", "value": {
+            "question": DEFAULT_QUESTION, "phase": "swagger"}}})]):
+        config = config_factory()
+        try:
+            run = runner(inquiry.question, "baseline", config)
+        except LabError:
+            return JSONResponse(status_code=503, content={
+                "status": "configuration_error", "hint": "Check API_KEY and AGENT_MODEL locally."})
+        run.update(traffic_phase=inquiry.phase,
+                   burst_id=str(inquiry.burst_id) if inquiry.burst_id else None)
+        path = save("runs", run)
+        try:
+            if publisher is None:
+                from starter.instrumentation import publish
+            else:
+                publish = publisher
+            telemetry = publish(run, config)
+            if not isinstance(telemetry, dict):
+                raise TypeError("Publisher must return a receipt object")
+        except Exception as exc:
+            # A publisher bug must not erase a completed answer or expose SDK payloads.
+            telemetry = {"status": "UNVERIFIED", "verified": False,
+                         "trace_id": run["trace_id"], "error_type": type(exc).__name__}
+        receipt = save("receipts", {**telemetry, "run_path": str(path)})
+        result = {"status": run["status"], "response": run["response"],
+                  "run_id": run["run_id"], "trace_id": run["trace_id"],
+                  "run": str(path), "receipt": str(receipt),
+                  "phase": inquiry.phase, "burst_id": run["burst_id"],
+                  "agent_latency_ms": run["latency_ms"], "error_type": run["error_type"],
+                  "project": config.project, "workspace": config.workspace,
+                  "telemetry": telemetry}
+        return JSONResponse(status_code=200 if run["status"] == "completed" else 502,
+                            content=result)
 
-    # Avoid FastAPI validation errors echoing credential-like rejected inputs.
-    from fastapi.exceptions import RequestValidationError
+    return application
 
-    @app.exception_handler(RequestValidationError)
-    async def validation_error(request: Any, exc: Any) -> JSONResponse:
-        return JSONResponse(status_code=422,content={"error":"invalid_request_fields"})
 
-    return app
+app = create_app()

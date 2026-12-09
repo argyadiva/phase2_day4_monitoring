@@ -1,0 +1,7 @@
+[
+  {"id": "delivery-start", "question": "How long does standard delivery take, and when does the estimate start?"},
+  {"id": "weekends", "question": "Does the standard delivery estimate include weekends?"},
+  {"id": "order-clock", "question": "I ordered today. Does the delivery estimate start today?"},
+  {"id": "express", "question": "How does express delivery differ from standard delivery?"},
+  {"id": "guarantee", "question": "Can you guarantee my parcel will arrive in three days?"}
+]

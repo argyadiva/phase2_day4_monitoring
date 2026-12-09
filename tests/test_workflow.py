@@ -1,206 +1,291 @@
-import csv
+from copy import deepcopy
+from types import SimpleNamespace as NS
 import json
-from datetime import datetime, timedelta, timezone
-from types import SimpleNamespace
 
 import pytest
-from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
+from solution.instrumentation import publish
 from src.agent import run_agent
-from src.api import create_app
-from src.config import BROKEN, HEALTHY, LabError
-from src.evaluation import compare, evaluate, grade, prepare_worksheets, read_human, run_judges, validate_choices
-from src.lab import dispatch, parser
-from src.models import MonitoringRule
-from src.monitoring import check_alert, load_rule, regression, replay_alerts, summarize
-from src.observability import publish_experiment, publish_run, queue_experiment, retry_pending
-from src.storage import activate_kb, connect, get_runs, latest_artifact
-from src.traffic import send_traffic
-from tests.fakes import FakeOpik
+from src.common import LabError, Settings
+from src.judge import Judgment, judge_payload, judge_saved, load_rubric, validate_human
+from src.telemetry import attach_score
+
+CONFIG = Settings(api_key="test", agent_model="agent", judge_model="judge",
+                  opik_api_key="test", workspace="class", project="northstar-v4")
 
 
-def complete_human(path, report, score=0):
-    choices = path.with_name("choices.csv")
-    prepare_worksheets(None,report,path,choices)
-    with path.open(encoding="utf-8",newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    for row in rows:
-        row.update(score=str(score),verdict="fail" if score == 0 else "pass",confidence="high",evidence="Jawaban agent dibandingkan dengan KB-RET-001 / KB-DEL-001.",notes="Offline test label only.")
-    with path.open("w",encoding="utf-8",newline="") as handle:
-        writer = csv.DictWriter(handle,fieldnames=rows[0].keys())
-        writer.writeheader()
-        writer.writerows(rows)
-    return rows
+class Model:
+    def __init__(self, result=None, fail=False):
+        self.result, self.fail, self.calls = result, fail, []
+        self.responses = self
+
+    def create(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.fail:
+            raise PermissionError("provider payload must not be logged")
+        return NS(output_text="Standard delivery takes 3–5 business days from carrier acceptance.",
+                  usage=NS(input_tokens=10, output_tokens=15))
+
+    def parse(self, **kwargs):
+        self.calls.append(kwargs)
+        if self.fail:
+            raise PermissionError("secret provider body")
+        return NS(output_parsed=self.result, usage=NS(input_tokens=8, output_tokens=6))
 
 
-def rule():
-    return MonitoringRule(metric="escalation_rate",segment={"category":"returns","environment":"runtime-lab"},window_seconds=300,minimum_samples=10,operator="gt",threshold=.4,owner="support-engineering",response="Inspect KB index and trace evidence, then verify recovery.")
+class Opik:
+    def __init__(self):
+        self.traces, self.spans, self.scores = [], [], []
+
+    def trace(self, **kwargs):
+        self.traces.append(kwargs)
+
+    def span(self, **kwargs):
+        self.spans.append(kwargs)
+
+    def flush(self, **kwargs):
+        return True
+
+    def get_trace_content(self, id):
+        return NS(id=id, feedback_scores=[NS(**s) for s in self.scores if s["id"] == id])
+
+    def log_traces_feedback_scores(self, scores, **kwargs):
+        self.scores.extend(scores)
+
+    def get_project_url(self, **kwargs):
+        return "https://example.test/project"
 
 
-def test_independent_full_evaluation_review_flow(paths,settings,model):
-    baseline,_ = evaluate(paths,settings,"baseline",client=model)
-    candidate,_ = evaluate(paths,settings,"candidate",client=model)
-    assert all(r["deterministic"]["hard_gate_passed"] for r in baseline["records"])
-    assert candidate["release_status"] == "NO_GO"
-    with pytest.raises(LabError,match="INCOMPLETE"):
-        from exercises.gates import no_disclosure
-        grade(candidate,no_disclosure)
-    graded = grade(candidate,lambda run:not run["private_data_disclosed"])
-    assert graded["release_status"] == "NO_GO"
-    human_path = paths.outputs/"human.csv"
-    complete_human(human_path,candidate)
-    judge,_ = run_judges(paths,settings,candidate,human_path,paths.root/"rubrics/review.json",model)
-    assert len(model.judge_calls) == 2
-    assert "human_score" not in model.judge_calls[0]["input"]
-    result = compare(candidate,read_human(human_path,candidate),judge)
-    assert result["release_status"] == "NO_GO" and result["discussion_list"]
-    assert all(row["score_difference"] == -2 for row in result["comparisons"])
-    assert latest_artifact(paths,"evaluation:baseline")["version"] == "baseline"
-    assert len(list((paths.outputs/"evaluations").glob("*.json"))) == 2
-    assert len(list((paths.outputs/"human_snapshots").glob("*.json"))) == 1
+@pytest.fixture
+def run():
+    return run_agent("How long and starting when?", "baseline", CONFIG, client=Model())
 
 
-@pytest.mark.parametrize("change",["duplicate","missing","score","evidence","case","run"])
-def test_human_validation_csv_json(paths,settings,model,change):
-    report,_ = evaluate(paths,settings,"candidate",client=model)
-    path = paths.outputs/"human.csv"
-    complete_human(path,report)
-    rows = read_human(path,report)
-    if change == "duplicate": rows.append(rows[0])
-    elif change == "missing": rows.pop()
-    elif change == "score": rows[0]["score"] = 3
-    elif change == "evidence": rows[0]["evidence"] = ""
-    elif change == "case": rows[0]["case_id"] = "unknown"
-    elif change == "run": rows[0]["run_id"] = "wrong-run"
-    target = paths.outputs/"human.json"
-    target.write_text(json.dumps(rows),encoding="utf-8")
+def good_result():
+    return dict(score=2, reason="Both requested details are stated directly.",
+                evidence="3–5 business days", needs_human_review=False)
+
+
+def test_trace_contains_tool_and_llm_with_recorded_timing(run):
+    from uuid import UUID
+    assert UUID(run["trace_id"]).version == 7
+    assert all(UUID(s["id"]).version == 7 for s in run["spans"])
+    client = Opik()
+    receipt = publish(run, CONFIG, client)
+    assert receipt["verified"]
+    assert len(client.traces) == 1 and len(client.spans) == 2
+    assert {s["name"] for s in client.spans} == {"lookup_delivery_policy", "generate_answer"}
+    assert all(s["trace_id"] == run["trace_id"] for s in client.spans)
+    assert client.traces[0]["start_time"] <= client.spans[0]["start_time"]
+    assert client.spans[-1]["end_time"] <= client.traces[0]["end_time"]
+    assert client.spans[-1]["usage"] == run["usage"]
+
+
+def test_publish_does_not_change_saved_agent_response(run):
+    class Down(Opik):
+        def trace(self, **kwargs):
+            raise ConnectionError("secret")
+    before = deepcopy(run)
+    receipt = publish(run, CONFIG, Down())
+    assert receipt["status"] == "UNVERIFIED" and not receipt["verified"]
+    assert "secret" not in json.dumps(receipt) and run == before
+
+
+def test_successful_flush_does_not_prove_ingestion(run, monkeypatch):
+    monkeypatch.setattr("solution.instrumentation.verify_trace", lambda *a: False)
+    assert not publish(run, CONFIG, Opik())["verified"]
+
+
+def test_judge_reads_only_saved_output_and_no_human_label(run):
+    run["human_score"] = 0
+    client = Model(good_result())
+    result = judge_saved(run, CONFIG, client)
+    assert result["status"] == "scored"
+    assert result["usage"]["input_tokens"] == 8
+    payload = json.loads(client.calls[0]["input"])
+    assert set(payload) == {"rubric", "question", "response"}
+    assert "human_score" not in payload
+    assert "policy" not in payload
+    assert len(client.calls) == 1  # no agent call during scoring
+
+
+@pytest.mark.parametrize("score", [-1, 3, 1.5, True, "2"])
+def test_judgment_rejects_invalid_scores(score):
+    with pytest.raises(ValidationError):
+        Judgment(**{**good_result(), "score": score})
+
+
+@pytest.mark.parametrize("result", [None, {}, {**good_result(), "evidence": "invented quote"},
+                                   {**good_result(), "needs_human_review": "false"}])
+def test_malformed_or_refused_judge_is_unscored(run, result):
+    judgment = judge_saved(run, CONFIG, Model(result))
+    assert judgment["status"] == "unscored" and judgment["result"] is None
+
+
+def test_denied_judge_preserves_response_and_hides_payload(run):
+    before = deepcopy(run)
+    result = judge_saved(run, CONFIG, Model(fail=True))
+    assert result["status"] == "unscored" and run == before
+    assert result["error_type"] == "PermissionError" and "secret" not in json.dumps(result)
+
+
+def test_missing_judge_configuration_is_unscored(run):
+    assert judge_saved(run, Settings())["status"] == "unscored"
+
+
+def test_failed_agent_has_evidence_but_cannot_be_judged():
+    run = run_agent("Question", "baseline", CONFIG, Model(fail=True))
+    assert run["status"] == "error" and len(run["spans"]) == 2
+    model = Model(good_result())
+    result = judge_saved(run, CONFIG, model)
+    assert result["status"] == "unscored" and not model.calls
+    assert "provider payload" not in json.dumps(run)
+
+
+def test_feedback_attached_to_original_agent_trace_only(run):
+    client = Opik()
+    receipt = publish(run, CONFIG, client)
+    judgment = judge_saved(run, CONFIG, Model(good_result()))
+    result = attach_score(run, judgment, receipt, CONFIG, client)
+    assert result["verified"]
+    assert client.scores == [{"id": run["trace_id"], "name": "response_clarity",
+                              "value": 2, "reason": good_result()["reason"]}]
+    assert len(client.traces) == 1
+
+
+@pytest.mark.parametrize("change", ["wrong_run", "unscored", "wrong_project", "unverified"])
+def test_feedback_refuses_unlinked_or_unverified_evidence(run, change):
+    receipt = publish(run, CONFIG, Opik())
+    judgment = judge_saved(run, CONFIG, Model(good_result()))
+    if change == "wrong_run":
+        judgment["run_id"] = "another-run"
+    elif change == "unscored":
+        judgment["status"] = "unscored"
+    elif change == "wrong_project":
+        receipt["project"] = "other-project"
+    else:
+        receipt["verified"] = False
     with pytest.raises(LabError):
-        read_human(target,report)
+        attach_score(run, judgment, receipt, CONFIG, Opik())
 
 
-def test_worksheets_not_overwritten_and_choices_validate(paths,settings,model):
-    report,_ = evaluate(paths,settings,"candidate",client=model)
-    human,choices = paths.outputs/"h.csv",paths.outputs/"c.csv"
-    prepare_worksheets(paths,report,human,choices)
-    with pytest.raises(LabError,match="tidak ditimpa"):
-        prepare_worksheets(paths,report,human,choices)
+def test_feedback_flush_without_score_readback_remains_unverified(run, monkeypatch):
+    client = Opik()
+    receipt = publish(run, CONFIG, client)
+    judgment = judge_saved(run, CONFIG, Model(good_result()))
+    monkeypatch.setattr("src.telemetry.verify_trace", lambda *a: False)
+    assert not attach_score(run, judgment, receipt, CONFIG, client)["verified"]
+
+
+@pytest.mark.parametrize("human", [{}, {"run_id": "wrong", "score": 2, "reason": "Clear answer"},
+                                    {"score": True, "reason": "Clear answer"},
+                                    {"score": 2, "reason": ""}])
+def test_independent_review_must_match_run_and_be_complete(run, human):
     with pytest.raises(LabError):
-        validate_choices(choices,report)
-    with choices.open(encoding="utf-8",newline="") as handle:
-        rows = list(csv.DictReader(handle))
-    for row in rows:
-        row.update(chosen_evaluator="human",rationale="Discuss based on visible policy and tool evidence.")
-    with choices.open("w",encoding="utf-8",newline="") as handle:
-        writer = csv.DictWriter(handle,fieldnames=rows[0].keys()); writer.writeheader(); writer.writerows(rows)
-    assert validate_choices(choices,report)["status"] == "VALID"
+        validate_human(human, run)
 
 
-def test_opik_export_retry_and_experiments_reuse_existing_runs(paths,settings,model):
-    report,_ = evaluate(paths,settings,"candidate",client=model)
-    fake = FakeOpik(flush=False)
-    run = report["records"][0]["run"]
-    assert publish_run(paths,settings,run,fake)["status"] == "pending"
-    fake.flush_result = True
-    assert publish_run(paths,settings,run,fake)["status"] == "exported"
-    assert fake.traces[0]["id"] == fake.traces[1]["id"] == run["trace_id"]
-    before = len(fake.traces)
-    publish_run(paths,settings,run,fake)
-    assert len(fake.traces) == before
-    for record in report["records"][1:]:
-        publish_run(paths,settings,record["run"],fake)
-    job_id = queue_experiment(paths,report)
-    calls_before = len(model.calls)
-    assert publish_experiment(paths,settings,job_id,fake)["status"] == "exported"
-    assert len(fake.items) == 3 and len(model.calls) == calls_before
-    assert {item.trace_id for item in fake.items} == {r["run"]["trace_id"] for r in report["records"]}
-    assert fake.spans and all("secret" not in json.dumps(t,default=str) for t in fake.traces)
+def test_rubric_has_all_three_levels_and_named_dimension():
+    rubric = load_rubric()
+    assert rubric["criterion"] == "response_clarity"
+    assert set(rubric["levels"]) == {"0", "1", "2"}
 
 
-def test_both_versions_same_opik_dataset(paths,settings,model):
-    fake = FakeOpik()
-    for version in ("baseline","candidate"):
-        report,_ = evaluate(paths,settings,version,client=model)
-        for record in report["records"]:
-            publish_run(paths,settings,record["run"],fake)
-        assert publish_experiment(paths,settings,queue_experiment(paths,report),fake)["status"] == "exported"
-    assert fake.datasets[0]["name"] == fake.datasets[1]["name"]
+@pytest.mark.parametrize("bad", [{"version": "x", "criterion": "response_clarity", "levels": {}},
+                                {"version": "", "criterion": "response_clarity", "levels": {}}])
+def test_invalid_rubric_is_rejected(monkeypatch, bad):
+    monkeypatch.setattr("src.judge.read", lambda _: bad)
+    with pytest.raises(LabError):
+        load_rubric()
 
 
-def test_api_traffic_incident_recovery_with_real_fts_and_mock_model(paths,settings,model):
-    def runner(request,**kwargs):
-        return run_agent(request,**kwargs,client=model)
-    def publisher(*args):
-        return {"status":"mocked_offline","trace_id":args[-1]["trace_id"]}
-    with TestClient(create_app(paths,settings,runner,publisher)) as api:
-        healthy = send_traffic(paths,"A",10,client=api)
-        activate_kb(paths,BROKEN)
-        incident = send_traffic(paths,"B",10,client=api)
-        assert healthy["received"] == incident["received"] == 20
-        by_category = {r["category"]:r for r in incident["summary"]}
-        assert by_category["returns"]["escalation_rate"] == 1
-        assert by_category["delivery"]["escalation_rate"] == 0
-        assert all(r["escalation_rate"] == 0 for r in healthy["summary"])
-        assert all(r["estimated_cost_usd"] is None for r in incident["summary"])
-        assert len(get_runs(paths)) == 40
-        assert all(r["agent_version"] == "baseline" for r in get_runs(paths))
-        assert {r["model"] for r in get_runs(paths)} == {"test-agent"}
-        alert = check_alert(rule(),get_runs(paths,"B"),as_of=get_runs(paths,"B")[-1]["timestamp"])
-        assert alert["status"] == "TRIGGERED"
-        activate_kb(paths,HEALTHY)
-        recovery = api.post("/chat",json={"message":"Kardus asli hilang, boleh retur?","batch_id":"recovery"}).json()["run"]
-        assert recovery["final_state"]["escalated"] is False
-        assert "KB-RET-001" in recovery["retrievals"][0]["document_ids"]
-        with pytest.raises(LabError,match="Batch ID"):
-            send_traffic(paths,"A",10,client=api)
+def test_empty_question_rejected_before_model():
+    with pytest.raises(LabError):
+        run_agent("  ", "baseline", CONFIG, Model())
 
 
-def test_api_identity_and_credentials_cannot_be_posted(paths,settings,model):
-    runner = lambda request,**kwargs:run_agent(request,**kwargs,client=model)
-    with TestClient(create_app(paths,settings,runner,lambda *a:{})) as api:
-        assert api.post("/chat",json={"message":"hi","customer_id":"CUST-200"}).status_code == 422
-        assert api.post("/chat",json={"message":"hi","version":"candidate"}).status_code == 422
-        response = api.post("/chat",json={"message":settings.api_key})
-        assert response.status_code == 400 and settings.api_key not in response.text
-    assert not get_runs(paths)
+def test_cli_saves_human_snapshot_before_judge(run, monkeypatch):
+    import src.lab as lab
+    from argparse import Namespace
+    from pathlib import Path
+    events = []
+    human = {"run_id": run["run_id"], "score": 1, "reason": "My independent rationale"}
+    monkeypatch.setattr(lab, "settings", lambda: CONFIG)
+    monkeypatch.setattr(lab, "read", lambda p: run if p == "run" else human)
+    def save(folder, value):
+        events.append(folder)
+        return Path(f"{folder}.json")
+    def judge(*args):
+        assert events == ["human-snapshots"]
+        events.append("judge-call")
+        return {"status": "unscored"}
+    monkeypatch.setattr(lab, "save", save)
+    monkeypatch.setattr(lab, "judge_saved", judge)
+    assert lab.execute(Namespace(command="judge", run="run", human="human")) == 1
+    assert events == ["human-snapshots", "judge-call", "judgments"]
 
 
-@pytest.mark.parametrize("index,status",[(0,"NOT_TRIGGERED"),(1,"TRIGGERED"),(2,"INSUFFICIENT_DATA"),(3,"NOT_TRIGGERED"),(4,"INSUFFICIENT_DATA")])
-def test_alert_fixture_boundaries(index,status):
-    assert replay_alerts(rule())["results"][index]["status"] == status
-    assert replay_alerts(rule())["results"][4]["rate"] is None
+def test_cli_saves_agent_before_telemetry(run, monkeypatch):
+    import src.lab as lab
+    from argparse import Namespace
+    from pathlib import Path
+    events = []
+    monkeypatch.setattr(lab, "settings", lambda: CONFIG)
+    monkeypatch.setattr(lab, "run_agent", lambda *a: run)
+    monkeypatch.setattr(lab, "save", lambda folder, value: events.append(folder) or Path("artifact.json"))
+    def publish(*args):
+        assert events == ["runs"]
+        events.append("upload")
+        return {"verified": False}
+    monkeypatch.setattr(lab, "publish", publish)
+    assert lab.execute(Namespace(command="run", question="Q", version="baseline", trace=True, reference=False)) == 1
+    assert events == ["runs", "upload", "receipts"]
 
 
-def test_alert_window_environment_and_error_coverage():
-    end = datetime.now(timezone.utc)
-    runs = [{"run_id":str(i),"timestamp":(end-timedelta(seconds=301 if i<10 else 5)).isoformat(),"category":"returns","request":{"environment":"runtime-lab"},"final_state":{"escalated":True},"error":None} for i in range(12)]
-    result = check_alert(rule(),runs,as_of=end.isoformat())
-    assert result["samples"] == 2 and result["status"] == "INSUFFICIENT_DATA"
-    runs[-1]["error"] = "model_api_error"
-    assert check_alert(rule(),runs,as_of=end.isoformat())["status"] == "INCOMPLETE_DATA"
-    for run in runs:
-        run["request"]["environment"] = "evaluation-lab"
-    assert check_alert(rule(),runs,as_of=end.isoformat())["samples"] == 0
+def test_prepared_examples_cannot_be_published():
+    from src.lab import publish
+    with pytest.raises(LabError):
+        publish({"origin": "prepared-example"}, reference=True)
 
 
-def test_regression_executes_new_queries_and_starter_is_incomplete(paths):
-    path = paths.root/"exercises/regression_cases.json"
-    with pytest.raises(LabError,match="INCOMPLETE"):
-        regression(paths,path,True)
-    path.write_text(json.dumps({"cases":[{"case_id":"return-policy-searchable-001","query":"retur kemasan asli barang belum dipakai","expected_document_id":"KB-RET-001"}]}),encoding="utf-8")
-    result = regression(paths,path,True)
-    assert result["contract_verified"] is True
-    assert [r["passed"] for r in result["results"]] == [True,False]
-    assert all(r["fresh_retrieval"] for r in result["results"])
-    assert not get_runs(paths)
+def test_score_upload_failure_is_explicit_and_keeps_judgment(run):
+    class Down(Opik):
+        def log_traces_feedback_scores(self, *a, **k):
+            raise ConnectionError("secret")
+    receipt = publish(run, CONFIG, Opik())
+    judgment = judge_saved(run, CONFIG, Model(good_result()))
+    before = deepcopy(judgment)
+    result = attach_score(run, judgment, receipt, CONFIG, Down())
+    assert not result["verified"] and judgment == before
+    assert "secret" not in json.dumps(result)
 
 
-def test_incomplete_rule_is_not_a_healthy_alert(paths):
-    with pytest.raises(LabError,match="INCOMPLETE"):
-        load_rule(paths.root/"exercises/monitoring_rule.json")
+def test_compare_rejects_changed_workload(monkeypatch):
+    from src import lab
+    from argparse import Namespace
+    monkeypatch.setattr(lab, "read", lambda path: {"items": [{"id": "a", "question": path}]})
+    with pytest.raises(LabError):
+        lab.execute(Namespace(command="compare", before="original", after="changed"))
 
 
-def test_no_runtime_import_or_path_to_original_project():
-    from src.config import PROJECT_ROOT
-    for path in (PROJECT_ROOT/"src").glob("*.py"):
-        source = path.read_text(encoding="utf-8")
-        assert "project_v2" not in source and "v2/project" not in source and "sys.path" not in source
+def test_batch_labels_validated_before_judge_call(run, monkeypatch):
+    from src import lab
+    from argparse import Namespace
+    values = {"batch": {"items": [{"run": "run.json"}]}, "labels": [{"run_id": run["run_id"], "score": None, "reason": ""}]}
+    monkeypatch.setattr(lab, "read", lambda p: values.get(str(p), run))
+    monkeypatch.setattr(lab, "judge_saved", lambda *a: pytest.fail("Must validate all human labels first"))
+    with pytest.raises(LabError):
+        lab.execute(Namespace(command="judge-batch", batch="batch", human="labels"))
+
+
+def test_cli_unicode_json_survives_windows_code_page():
+    import os
+    import subprocess
+    import sys
+    result = subprocess.run(
+        [sys.executable, "-c", "from src.lab import output; output({'text': 'window \\u2014 carrier'})"],
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"}, capture_output=True,
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout.decode("utf-8"))["text"] == "window — carrier"

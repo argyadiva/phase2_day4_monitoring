@@ -1,0 +1,1 @@
+"""Participant instrumentation exercise."""
