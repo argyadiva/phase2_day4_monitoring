@@ -63,8 +63,8 @@ def simulate(base_url: str, phase: str, requests: int = 10, concurrency: int = 2
             selected.close()
 
 
-def score_result(scores: list) -> dict:
-    matching = [s for s in scores if getattr(s, "name", None) == METRIC]
+def score_result(scores: list, metric: str = METRIC) -> dict:
+    matching = [s for s in scores if getattr(s, "name", None) == metric]
     if not matching:
         return {"status": "missing", "score": None, "reason": None}
     score = matching[-1]
@@ -75,7 +75,8 @@ def score_result(scores: list) -> dict:
 
 
 def verify(manifest: dict, config, wait_seconds: int = 180, client=None,
-           sleep: Callable = time.sleep, clock: Callable = time.monotonic) -> dict:
+           sleep: Callable = time.sleep, clock: Callable = time.monotonic,
+           metric: str = METRIC) -> dict:
     if not 0 <= wait_seconds <= 180:
         raise LabError("wait-seconds must be between 0 and 180")
     if manifest.get("phase") not in {"monitoring", "judge"} or not manifest.get("items"):
@@ -96,7 +97,7 @@ def verify(manifest: dict, config, wait_seconds: int = 180, client=None,
                         trace = selected.get_trace_content(item["trace_id"])
                         if trace.id == item["trace_id"]:
                             row["trace_readable"] = True
-                            row.update(score_result(getattr(trace, "feedback_scores", None) or []))
+                            row.update(score_result(getattr(trace, "feedback_scores", None) or [], metric))
                     except Exception as exc:
                         row["error_type"] = type(exc).__name__
                 if item.get("outcome") != "completed":
@@ -108,7 +109,7 @@ def verify(manifest: dict, config, wait_seconds: int = 180, client=None,
             if not pending or clock() >= deadline:
                 break
             sleep(min(5, max(0, deadline - clock())))
-        return {"burst_id": manifest["burst_id"], "phase": manifest["phase"], "metric": METRIC,
+        return {"burst_id": manifest["burst_id"], "phase": manifest["phase"], "metric": metric,
                 "items": rows, "summary": {"attempted": len(rows),
                     "traces_readable": sum(r["trace_readable"] for r in rows),
                     **{key: sum(r["status"] == key for r in rows)
@@ -129,6 +130,7 @@ def main() -> int:
     check = subs.add_parser("verify")
     check.add_argument("--manifest", type=Path, required=True)
     check.add_argument("--wait-seconds", type=int, default=180)
+    check.add_argument("--metric", default=METRIC, help="Exact feedback score name configured in Opik")
     args = parser.parse_args()
     try:
         if args.command == "run":
@@ -138,7 +140,7 @@ def main() -> int:
                       "phase": report["phase"], "summary": report["summary"]}
             ok = report["summary"]["completed"] == args.requests
         else:
-            report = verify(read(args.manifest), settings(), args.wait_seconds)
+            report = verify(read(args.manifest), settings(), args.wait_seconds, metric=args.metric)
             path = save("traffic-verification", report)
             result = {"verification": str(path), **report}
             summary = report["summary"]

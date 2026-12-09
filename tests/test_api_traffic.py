@@ -17,6 +17,17 @@ from solution.instrumentation import publish
 from test_workflow import CONFIG, Model, Opik
 
 
+def test_custom_feedback_metric():
+    scores = [NS(name="test1", value=2, reason="Both requested details are explicit.")]
+    assert score_result(scores)["status"] == "missing"
+    assert score_result(scores, metric="test1")["status"] == "scored"
+    client = NS(get_trace_content=lambda trace_id: NS(id=trace_id, feedback_scores=scores))
+    report = verify({"phase": "judge", "burst_id": "example", "items": [
+        {"index": 1, "trace_id": "example", "outcome": "completed"}]}, CONFIG,
+        wait_seconds=0, client=client, metric="test1")
+    assert report["metric"] == "test1" and report["summary"]["scored"] == 1
+
+
 @pytest.fixture
 def api_factory(tmp_path, monkeypatch):
     monkeypatch.setattr("src.common.ROOT", tmp_path)
