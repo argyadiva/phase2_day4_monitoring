@@ -26,7 +26,10 @@ def api_factory(tmp_path, monkeypatch):
     return build
 
 
-def test_health_swagger_and_uninstrumented_agent(api_factory):
+def test_health_swagger_and_uninstrumented_agent(api_factory, monkeypatch):
+    # Exercise the initial classroom state even after participants edit the starter.
+    monkeypatch.setattr("starter.instrumentation.publish", lambda run, config: {
+        "status": "NOT_INSTRUMENTED", "verified": False, "trace_id": run["trace_id"]})
     client = api_factory()
     assert client.get("/health").json()["status"] == "ok"
     assert client.get("/docs").status_code == 200

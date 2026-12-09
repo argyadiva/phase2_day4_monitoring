@@ -1,6 +1,6 @@
 # Hands-on Modul 14 — FastAPI, Traffic, Monitoring, dan AI-as-a-Judge
 
-Ikuti **11 langkah** ini sambil membuka [PowerPoint kelas](../output/module-14-v4-evaluasi-monitoring-ai-agent-id.pptx). Agent sudah tersedia. Anda membuat instrumentation, mengirim traffic melalui API, mengamati Opik, lalu menjalankan judge otomatis.
+Ikuti **11 langkah** ini sambil membuka [PowerPoint kelas](output/module-14-v4-evaluasi-monitoring-ai-agent-id.pptx). Agent sudah tersedia. Anda membuat instrumentation, mengirim traffic melalui API, mengamati Opik, lalu menjalankan judge otomatis.
 
 ## Kasus, tujuan, dan hasil akhir
 
@@ -34,10 +34,10 @@ Prasyarat: Python 3.11+, terminal/editor, akun Opik Cloud, model agent yang mend
 
 **Tujuan:** menjalankan service tanpa menambahkan tracing terlebih dahulu. Pilih satu shell dan gunakan terus sepanjang latihan.
 
-Windows PowerShell, dari root repository:
+Windows PowerShell, dari folder induk repository peserta:
 
 ```powershell
-cd modules/14-evaluation-and-monitoring/v4/project
+cd hol_phase2_week3_day4_backup
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
@@ -47,14 +47,14 @@ if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 macOS/Linux:
 
 ```bash
-cd modules/14-evaluation-and-monitoring/v4/project
+cd hol_phase2_week3_day4_backup
 python3 -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements.txt
 if [ ! -f .env ]; then cp .env.example .env; fi
 ```
 
-Jika sudah di `project/`, lewati `cd`. Jika aktivasi PowerShell diblokir, gunakan `.\.venv\Scripts\python.exe` sebagai pengganti `python` tanpa mengubah kebijakan komputer. Seluruh perintah berikut dijalankan dari **project/**.
+Jika sudah di root repository peserta, lewati `cd`. Jika aktivasi PowerShell diblokir, gunakan `.\.venv\Scripts\python.exe` sebagai pengganti `python` tanpa mengubah kebijakan komputer. Seluruh perintah berikut dijalankan dari **root repository peserta**.
 
 Buka `.env` dengan editor dan isi nilai sendiri:
 
@@ -105,7 +105,7 @@ python -m uvicorn src.api:app --reload --host 127.0.0.1 --port 8000
 
 **Tujuan:** membaca respons serta artifact sebelum menghubungkan monitoring.
 
-![Swagger aktual sebelum instrumentation](../assets/api-monitoring/01-swagger-before.jpg)
+![Swagger aktual sebelum instrumentation](assets/api-monitoring/01-swagger-before.jpg)
 
 Salin nilai field `run`, `receipt`, `run_id`, dan `trace_id` dari response Swagger. Nilai `run` adalah path JSON lokal, bukan ID. Buka file run di editor; temukan question, response, dua span lokal, model, prompt version, dan usage.
 
@@ -117,7 +117,7 @@ Salin nilai field `run`, `receipt`, `run_id`, dan `trace_id` dari response Swagg
 
 **Tujuan:** melengkapi `starter/instrumentation.py`. API selalu memanggil file ini **setelah** menyimpan hasil agent. Saat starter masih no-op, tidak ada telemetry yang diunggah.
 
-Sebelum mengedit, jelaskan di mana root trace, dua child span, flush, dan readback harus dibuat. Lalu ganti isi file starter dengan implementasi berikut:
+Sebelum mengedit, jelaskan di mana root trace, dua child span, flush, dan readback harus dibuat. **Ganti seluruh isi `starter/instrumentation.py`** dengan implementasi berikut, bukan hanya isi fungsi lama. Pastikan import berada di tingkat file (tanpa indentasi) dan hanya ada satu definisi `publish()`:
 
 ```python
 from datetime import datetime
@@ -187,7 +187,7 @@ Timestamp dan ID diambil dari eksekusi asli. Metadata menyimpan model, prompt ve
 
 Di Swagger, kirim example dengan `phase: swagger` sekali lagi. Setiap request baru memiliki ID baru; kali ini Anda memang menguji eksekusi API baru. Tidak perlu menjalankan CLI `src.lab run` atau `publish`.
 
-![Swagger aktual setelah tracing terverifikasi](../assets/api-monitoring/02-swagger-verified.jpg)
+![Swagger aktual setelah tracing terverifikasi](assets/api-monitoring/02-swagger-verified.jpg)
 
 **Hasil:** answer tetap tersedia dan `telemetry.status: VERIFIED`, `verified: true`, serta `project_url` muncul. **Verifikasi:** simpan ID dan path run baru. **Kesalahan umum:** membaca response lama sebelum reload atau memakai ID dari request sebelum tracing.
 
@@ -203,7 +203,7 @@ Jika Opik gagal tetapi agent berhasil, HTTP tetap 200 dengan jawaban tersimpan d
 4. Periksa root **northstar_delivery_agent_v4**, child **lookup_delivery_policy**, dan child **generate_answer**.
 5. Pada tool span, temukan kebijakan `KB-DEL-001`. Pada model span, periksa input/output, nama model, usage, dan durasi. Pilih JSON jika Pretty menyembunyikan sebagian input.
 
-![Root dan kedua child span dari Swagger aktual](../assets/api-monitoring/03-trace-tree.jpg)
+![Root dan kedua child span dari Swagger aktual](assets/api-monitoring/03-trace-tree.jpg)
 
 **Hasil:** ID serta input/output sesuai run lokal. **Verifikasi:** cocokkan setiap child span dengan fungsi Python. Readback root tidak otomatis membuktikan kedua span ada; periksa tree. **Kesalahan umum:** project/time window salah atau menganggap konsol server sama dengan trace di UI Logs.
 
@@ -213,7 +213,7 @@ Jika Opik gagal tetapi agent berhasil, HTTP tetap 200 dengan jawaban tersimpan d
 
 **Tujuan:** menghasilkan traffic HTTP yang dapat diamati. Pastikan rule judge masih Disabled atau belum dibuat.
 
-Di **terminal kedua**, dari project/ dengan environment aktif:
+Di **terminal kedua**, dari root repository peserta dengan environment aktif:
 
 ```bash
 python -m src.traffic run --phase monitoring --requests 10 --concurrency 2
@@ -239,11 +239,11 @@ Angka ini contoh bentuk hasil sukses, bukan jaminan hasil Anda. Manifest menyimp
 
 Di **Logs → Traces**, cari burst ID dari manifest. Anda juga dapat memakai Tags contains `burst:<ID>`. Cocokkan trace ID per request dengan manifest. Periksa jumlah baris hasil filter, input/output, error, durasi, dan token jika tersedia.
 
-![Sepuluh trace dari burst monitoring aktual](../assets/api-monitoring/04-monitoring-burst-traces.jpg)
+![Sepuluh trace dari burst monitoring aktual](assets/api-monitoring/04-monitoring-burst-traces.jpg)
 
 Buka **Dashboards → Project overview**. Pilih rentang waktu yang mencakup burst, lalu amati **Traces**, **Errors**, **Latency (p50/p99)**, **Trace volume**, dan **Trace duration**.
 
-![Dashboard aktual setelah traffic pertama](../assets/api-monitoring/05-monitoring-dashboard.jpg)
+![Dashboard aktual setelah traffic pertama](assets/api-monitoring/05-monitoring-dashboard.jpg)
 
 Dashboard adalah ringkasan project/time window; angkanya dapat mencakup request Swagger dan traffic lama. Gunakan manifest dan filter burst untuk jumlah workload yang tepat. Contoh screenshot project demonstrasi memuat history lain. Estimasi biaya yang kosong berarti belum tersedia, bukan pasti gratis.
 
@@ -263,7 +263,7 @@ python -m src.traffic verify --manifest "PATH_MANIFEST_MONITORING"
 
 1. Buka **Online evaluation → Evaluator → LLM-as-a-Judge**. Gunakan **Start blank** jika ditampilkan.
 2. Nama evaluator dan skor: **northstar_clarity_ui**. Pilih model judge yang tersedia di Opik, lalu pilih **Integer** pada Score configuration.
-3. Salin prompt berikut, juga tersedia di [file teks](../opik-ui-judge-prompt.txt):
+3. Salin prompt berikut, juga tersedia di [file teks](opik-ui-judge-prompt.txt):
 
 ```text
 Evaluate response clarity only. Use this rubric:
@@ -284,9 +284,9 @@ Variabel harus tepat `{{input.question}}` dan `{{output.response}}`. Jangan meng
 5. Tambahkan **dua filter Tags contains**, yaitu **module14-v4** dan **judge-ready**. Keduanya harus berlaku bersama (AND).
 6. Aktifkan **Enabled**, lalu **Create evaluator** atau **Save changes**. Jika sudah ada rule dengan nama itu, edit rule tersebut; jangan membuat duplikat aktif.
 
-![Konfigurasi aktual dua filter dan Enabled](../assets/api-monitoring/06-judge-filter-enabled.jpg)
+![Konfigurasi aktual dua filter dan Enabled](assets/api-monitoring/06-judge-filter-enabled.jpg)
 
-![Rule tersimpan Enabled sebelum traffic judge](../assets/api-monitoring/07-rule-enabled.jpg)
+![Rule tersimpan Enabled sebelum traffic judge](assets/api-monitoring/07-rule-enabled.jpg)
 
 **Hasil:** rule Enabled hanya mencakup respons sukses phase judge di project lab. Model pada screenshot merupakan opsi akun demonstrasi, bukan janji akses/harga akun lain. Provider native diatur di Opik, terpisah dari `.env` aplikasi. Cap per evaluasi bukan total biaya akun.
 
@@ -327,17 +327,17 @@ python -m src.traffic verify --manifest "PATH_MANIFEST_JUDGE"
 
 Di Opik, filter burst ID kedua. Buka root trace → **Feedback scores**, baca `northstar_clarity_ui` beserta reason. Bandingkan tiga label mandiri dengan evidence respons yang sama. Jangan memakai `response_clarity` dari jalur Python lama.
 
-![Feedback native otomatis pada trace baru](../assets/api-monitoring/08-automatic-score.jpg)
+![Feedback native otomatis pada trace baru](assets/api-monitoring/08-automatic-score.jpg)
 
 Buka dashboard **Quality & conversations → Trace feedback scores** untuk pola skor project. Periksa jendela waktunya; ringkasan dapat mencakup history lain. Gunakan laporan verifikasi untuk coverage burst yang tepat.
 
-![Monitoring kualitas setelah burst judge](../assets/api-monitoring/09-quality-dashboard.jpg)
+![Monitoring kualitas setelah burst judge](assets/api-monitoring/09-quality-dashboard.jpg)
 
 **Verifikasi:** jelaskan satu agreement/disagreement berdasarkan kutipan jawaban. Clarity tidak membuktikan kebenaran, kepatuhan, atau izin akses. Unknown cost/usage judge tetap unknown; jangan mengambilnya dari usage/latency agent. Native UI tidak menghasilkan JSON judgment Python atau field needs_human_review otomatis.
 
 **Cleanup wajib:** kembali ke rule, matikan **Enabled**, simpan, dan pastikan tabel menunjukkan **Disabled**. Pengamatan trace/score yang sudah ada tetap bisa dilakukan. Tutup server dengan Ctrl+C pada terminal pertama.
 
-![Rule Disabled setelah pengujian](../assets/api-monitoring/10-rule-disabled.jpg)
+![Rule Disabled setelah pengujian](assets/api-monitoring/10-rule-disabled.jpg)
 
 **Kesalahan umum:** membiarkan automatic judge aktif, mengulang panggilan untuk mencari skor lebih tinggi, atau menghapus respons saat evaluator gagal. Jika error, simpan respons/manifest dan baca Execution logs. Tidak perlu membuat respons baru hanya untuk membaca ulang skor.
 
@@ -352,18 +352,19 @@ Salin `templates/ui-evaluation-id.md` ke `outputs/ui-evaluation.md` menggunakan 
 | Judge otomatis | 25% | Filter eligibility, smoke sukses, skor/alasan pada trace asli, coverage jujur, cleanup. |
 | Interpretasi dan privasi | 20% | Tiga label independen, kutipan respons, keterbatasan, tanpa secret. |
 
-Jangan mengumpulkan `.env`, key, atau virtual environment. Semua screenshot contoh adalah demonstrasi, bukan bukti project peserta. Jika layanan outage, gunakan [contoh](../examples/outage.md) untuk membaca evidence, tandai sebagai contoh, dan jelaskan checkpoint live yang belum tercapai.
+Jangan mengumpulkan `.env`, key, atau virtual environment. Semua screenshot contoh adalah demonstrasi, bukan bukti project peserta. Jika layanan outage, gunakan [contoh](examples/outage.md) untuk membaca evidence, tandai sebagai contoh, dan jelaskan checkpoint live yang belum tercapai.
 
 ## Troubleshooting singkat
 
 | Masalah | Tindakan |
 | --- | --- |
-| No module named src / dependency hilang | Jalankan dari project/ dengan environment yang benar. |
+| No module named src / dependency hilang | Jalankan dari root repository peserta dengan environment yang benar. |
 | 422 | Gunakan question string tidak kosong, phase swagger/monitoring/judge, burst_id UUID bila diisi. |
 | 503 | Isi konfigurasi model backend; health bukan pemeriksaan akses provider. |
 | 502 | Baca artifact error yang disimpan; periksa akses model tanpa mencetak key. |
 | NOT_INSTRUMENTED | Lengkapi starter, simpan, dan tunggu reload. |
 | UNVERIFIED | Periksa key Opik/workspace/project; respons agent tetap tersimpan. |
+| NameError saat instrumentation | Ganti seluruh file, bukan isi fungsi lama. Pastikan `from datetime import datetime` berada di tingkat file dan hanya ada satu definisi `publish()`. |
 | Span hilang | Pastikan trace_id sama dan semua span dikirim sebelum flush; periksa tree di UI. |
 | Timeout traffic | Catat unknown, cari burst ID di Opik; jangan otomatis retry request yang mungkin sudah diproses. |
 | Judge missing | Periksa Enabled, kedua filter, tag judge-ready, phase, provider/cap, dan Execution logs. |
@@ -372,4 +373,4 @@ Jangan mengumpulkan `.env`, key, atau virtual environment. Semua screenshot cont
 
 ## File penting dan latihan lanjutan
 
-`src/api.py` adalah server; `src/agent.py` menyediakan agent; `starter/instrumentation.py` adalah latihan peserta; `src/traffic.py` mengirim HTTP dan membaca Opik; `outputs/` menyimpan evidence. Buka [referensi](../references.md) untuk sumber dokumentasi. [Lab CLI sebelumnya](../hands-on-cli-archive.md) dan [judge Python](../python-judge-lab.md) tetap opsional, dengan alur/artifact berbeda.
+`src/api.py` adalah server; `src/agent.py` menyediakan agent; `starter/instrumentation.py` adalah latihan peserta; `src/traffic.py` mengirim HTTP dan membaca Opik; `outputs/` menyimpan evidence. Buka [referensi](references.md) untuk sumber dokumentasi. Jalur CLI dan judge Python tidak diperlukan untuk sebelas langkah kelas ini.

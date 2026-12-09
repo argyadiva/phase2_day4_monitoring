@@ -1,0 +1,3 @@
+# Actual FastAPI / Opik classroom captures
+
+Captured from the live v4 instructor run in authenticated Chrome on 10 December 2026. All questions are synthetic; credentials are excluded. Files 01–10 document the tested chronological flow; 11–12 provide evaluator menu/prompt detail captured afterward without creating another evaluator. The prompt-detail editor shows the rule paused after cleanup. Screenshots are evidence examples, not participant submissions. Dashboard totals include historical project traffic; use burst manifests and filtered traces for exact coverage. Native UI reason cells may truncate; the readback report contains the full reason. The current participant path is ../../project/README.md.

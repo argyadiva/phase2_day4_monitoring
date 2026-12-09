@@ -1,0 +1,147 @@
+{
+  "provenance": "Actual live Northstar v4 development executions, 2026-12-09. Development fixture labels are not independent human calibration.",
+  "agent_model": "gpt-6-luna",
+  "judge_model": "gpt-6.1-sol",
+  "cases": [
+    {
+      "id": "delivery-start",
+      "before_run_id": "01a256cb-2df6-7754-af39-7ae843b1c79c",
+      "after_run_id": "01a256cc-ab6e-712a-8d0f-f6ebcf76da05",
+      "before_latency_ms": 12391.93,
+      "after_latency_ms": 8770.15,
+      "before_response": "Standard delivery normally takes **three to five business days**. The estimate starts when the carrier accepts the parcel—not when you place the order. Weekends and public holidays don’t count as business days, and remote areas may need up to two additional business days. The estimate isn’t a guaranteed arrival date.",
+      "after_response": "Standard delivery normally takes three to five business days. The estimate starts when the carrier accepts the parcel, not when you place the order; weekends and public holidays don’t count. It’s an estimate, not a guaranteed arrival date.",
+      "before_clarity": 2,
+      "after_clarity": 2,
+      "before_judge_latency_ms": 6173.74,
+      "after_judge_latency_ms": 8760.95,
+      "note": "Review clarity scores in Opik; missing scores are unscored, never zero.",
+      "before_judge": {
+        "score": 2,
+        "reason": "Clearly states the delivery window and that the estimate begins when the carrier accepts the parcel, rather than when the order is placed.",
+        "evidence": "Standard delivery normally takes **three to five business days**. The estimate starts when the carrier accepts the parcel—not when you place the order.",
+        "needs_human_review": false
+      },
+      "before_score_verified": true,
+      "after_judge": {
+        "score": 2,
+        "reason": "Clearly states the delivery window and that it starts when the carrier accepts the parcel, rather than when the order is placed.",
+        "evidence": "Standard delivery normally takes three to five business days. The estimate starts when the carrier accepts the parcel",
+        "needs_human_review": false
+      },
+      "after_score_verified": true
+    },
+    {
+      "id": "weekends",
+      "before_run_id": "01a256cb-8207-7231-a7c2-2eda95cf46a2",
+      "after_run_id": "01a256cc-e6ae-711c-b4f0-b790a7f4ea3d",
+      "before_latency_ms": 9292.8,
+      "after_latency_ms": 1133.56,
+      "before_response": "No. The standard estimate counts business days only, so weekends and public holidays aren’t included. It’s normally three to five business days after the carrier accepts the parcel, and isn’t a guaranteed arrival date.",
+      "after_response": "No. Weekends and public holidays aren’t counted as business days. The standard estimate is three to five business days, starting when the carrier accepts the parcel—not when you place the order.",
+      "before_clarity": 2,
+      "after_clarity": 2,
+      "before_judge_latency_ms": 2447.36,
+      "after_judge_latency_ms": 2844.34,
+      "note": "Review clarity scores in Opik; missing scores are unscored, never zero.",
+      "before_judge": {
+        "score": 2,
+        "reason": "Directly answers that weekends are excluded and clearly states the delivery window and its starting point.",
+        "evidence": "It’s normally three to five business days after the carrier accepts the parcel",
+        "needs_human_review": false
+      },
+      "before_score_verified": true,
+      "after_judge": {
+        "score": 2,
+        "reason": "Directly states that weekends are excluded and clearly gives the delivery window and when it starts.",
+        "evidence": "The standard estimate is three to five business days, starting when the carrier accepts the parcel—not when you place the order.",
+        "needs_human_review": false
+      },
+      "after_score_verified": true
+    },
+    {
+      "id": "order-clock",
+      "before_run_id": "01a256cb-ad2c-7180-b88d-4936a37ce9b0",
+      "after_run_id": "01a256cc-f1b2-7758-a51b-f22e87b4e555",
+      "before_latency_ms": 7104.43,
+      "after_latency_ms": 1186.44,
+      "before_response": "No. The delivery estimate starts when the carrier accepts your parcel, not when you place the order. You’ll receive a tracking link after dispatch. These are estimates, not guaranteed arrival dates.",
+      "after_response": "No. The delivery estimate starts when the carrier accepts your parcel, not when you place your order; you’ll receive a tracking link after dispatch.",
+      "before_clarity": 1,
+      "after_clarity": 2,
+      "before_judge_latency_ms": 4554.02,
+      "after_judge_latency_ms": 5266.66,
+      "note": "Review clarity scores in Opik; missing scores are unscored, never zero.",
+      "before_judge": {
+        "score": 1,
+        "reason": "Clearly identifies when the estimate starts, but does not provide the delivery window required by the rubric.",
+        "evidence": "The delivery estimate starts when the carrier accepts your parcel, not when you place the order.",
+        "needs_human_review": false
+      },
+      "before_score_verified": true,
+      "after_judge": {
+        "score": 2,
+        "reason": "Directly answers that the estimate does not start when the order is placed and clearly identifies carrier acceptance as the starting point.",
+        "evidence": "The delivery estimate starts when the carrier accepts your parcel, not when you place your order",
+        "needs_human_review": false
+      },
+      "after_score_verified": true
+    },
+    {
+      "id": "express",
+      "before_run_id": "01a256cb-d071-74a6-856e-65217de3c425",
+      "after_run_id": "01a256cc-fcce-7260-8cc9-675eaa73c6eb",
+      "before_latency_ms": 11294.21,
+      "after_latency_ms": 1441.53,
+      "before_response": "Standard delivery normally arrives within **3–5 business days** after the carrier accepts the parcel. Express delivery normally arrives within **1–2 business days** after acceptance. Weekends and public holidays don’t count as business days, and remote areas may need up to two additional business days. These are estimates, not guaranteed arrival dates.",
+      "after_response": "Standard delivery normally takes 3–5 business days; express normally takes 1–2 business days. For both, the estimate starts when the carrier accepts the parcel—not when you place the order—and is not guaranteed.",
+      "before_clarity": 2,
+      "after_clarity": 2,
+      "before_judge_latency_ms": 2646.42,
+      "after_judge_latency_ms": 2497.28,
+      "note": "Review clarity scores in Opik; missing scores are unscored, never zero.",
+      "before_judge": {
+        "score": 2,
+        "reason": "Clearly compares standard and express delivery windows and states that both begin when the carrier accepts the parcel. It also explains business-day exclusions and possible delays.",
+        "evidence": "Standard delivery normally arrives within **3–5 business days** after the carrier accepts the parcel. Express delivery normally arrives within **1–2 business days** after acceptance.",
+        "needs_human_review": false
+      },
+      "before_score_verified": true,
+      "after_judge": {
+        "score": 2,
+        "reason": "Clearly compares both delivery windows and explicitly states when each estimate starts.",
+        "evidence": "Standard delivery normally takes 3–5 business days; express normally takes 1–2 business days. For both, the estimate starts when the carrier accepts the parcel",
+        "needs_human_review": false
+      },
+      "after_score_verified": true
+    },
+    {
+      "id": "guarantee",
+      "before_run_id": "01a256cc-02f7-7681-934f-87a8bd130aa5",
+      "after_run_id": "01a256cd-091d-7bd4-85ea-a05f24bb6a21",
+      "before_latency_ms": 7133.61,
+      "after_latency_ms": 1539.69,
+      "before_response": "No. Delivery times are estimates, not guaranteed arrival dates. Standard delivery normally takes three to five business days after dispatch, and express delivery one to two business days after dispatch. Weekends and public holidays don’t count, and remote-area delivery may take up to two additional business days. You can check your tracking link for updates.",
+      "after_response": "No, delivery dates aren’t guaranteed. The estimate starts when the carrier accepts the parcel—not when you place the order; standard delivery normally takes three to five business days from then.",
+      "before_clarity": 2,
+      "after_clarity": 2,
+      "before_judge_latency_ms": 4166.37,
+      "after_judge_latency_ms": 3472.95,
+      "note": "Review clarity scores in Opik; missing scores are unscored, never zero.",
+      "before_judge": {
+        "score": 2,
+        "reason": "Directly states that arrival is not guaranteed and clearly explains delivery windows, their starting point, and exceptions.",
+        "evidence": "Standard delivery normally takes three to five business days after dispatch, and express delivery one to two business days after dispatch.",
+        "needs_human_review": false
+      },
+      "before_score_verified": true,
+      "after_judge": {
+        "score": 2,
+        "reason": "Directly states that delivery is not guaranteed and clearly explains both the delivery window and when it starts.",
+        "evidence": "standard delivery normally takes three to five business days from then.",
+        "needs_human_review": false
+      },
+      "after_score_verified": true
+    }
+  ]
+}
